@@ -267,14 +267,9 @@ static bool chapter_available(const archery_flow_t *flow, uint8_t set) {
 }
 
 static void chapter_move(archery_flow_t *flow, int delta) {
-    uint8_t at = flow->chapter_select;
-    for (uint8_t i = 0; i < 6u; i++) {
-        at = (uint8_t)((at + 6u + (delta < 0 ? -1 : 1)) % 6u);
-        if (chapter_available(flow, at)) {
-            flow->chapter_select = at;
-            return;
-        }
-    }
+    // 光标可经过未解锁章节；按确定时再判断，并用红框提示。
+    flow->chapter_select = (uint8_t)((flow->chapter_select + 6u +
+                                     (delta < 0 ? -1 : 1)) % 6u);
 }
 
 static archery_act_t handle_disclaimer(archery_flow_t *flow, archery_key_t key) {
@@ -330,7 +325,8 @@ static archery_act_t handle_reset_confirm(archery_flow_t *flow, archery_key_t ke
 
 static archery_act_t handle_rogue_filter(archery_flow_t *flow, archery_key_t key) {
     const uint8_t switch_row = ARCHERY_ROGUE_MAIN_COUNT + ARCHERY_ROGUE_MOD_COUNT;
-    const uint8_t start_row = (uint8_t)(switch_row + 1u);
+    const uint8_t hidden_row = (uint8_t)(switch_row + 1u);
+    const uint8_t start_row = (uint8_t)(hidden_row + 1u);
     if (key == ARCHERY_KEY_UP) {
         flow->rogue_filter_row = flow->rogue_filter_row == 0u
                                      ? start_row
@@ -347,6 +343,8 @@ static archery_act_t handle_rogue_filter(archery_flow_t *flow, archery_key_t key
         }
         if (flow->rogue_filter_row == switch_row) {
             flow->rogue_show_story = !flow->rogue_show_story;
+        } else if (flow->rogue_filter_row == hidden_row) {
+            flow->rogue_hidden = !flow->rogue_hidden;
         } else if (flow->rogue_filter_row < ARCHERY_ROGUE_MAIN_COUNT) {
             flow->rogue_block_main ^= (uint32_t)(1u << flow->rogue_filter_row);
         } else {
@@ -365,13 +363,19 @@ static archery_act_t handle_rogue_filter(archery_flow_t *flow, archery_key_t key
 
 static archery_act_t handle_chapters(archery_flow_t *flow, archery_key_t key) {
     if (key == ARCHERY_KEY_UP) {
+        flow->chapter_warn = false;
         chapter_move(flow, -1);
     } else if (key == ARCHERY_KEY_DOWN) {
+        flow->chapter_warn = false;
         chapter_move(flow, 1);
     } else if (key == ARCHERY_KEY_OK_LONG) {
         flow->page = ARCHERY_PAGE_HOME;
     } else if (key == ARCHERY_KEY_OK) {
-        if (!chapter_available(flow, flow->chapter_select)) return ARCHERY_ACT_NONE;
+        if (!chapter_available(flow, flow->chapter_select)) {
+            flow->chapter_warn = true;
+            return ARCHERY_ACT_CHAPTER_LOCKED;
+        }
+        flow->chapter_warn = false;
         flow->rogue_active = false;
         flow->story_set = flow->chapter_select;
         flow->story_index = (uint8_t)(flow->story_set * 12u);

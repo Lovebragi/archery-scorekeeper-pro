@@ -118,6 +118,7 @@ typedef enum {
     ARCHERY_ACT_STORY_RESET,
     ARCHERY_ACT_VOICE_VERIFY,        // 离开联网页：停止配网热点
     ARCHERY_ACT_WIFI_CONNECT_PASSWORD,  // 用设备上输入的密码连接（flow->wifi_password）
+    ARCHERY_ACT_CHAPTER_LOCKED,
     ARCHERY_ACT_TIMER_START,            // 进入计时页：上层启动 1 秒 + 10 秒准备 + 射击倒计时
     ARCHERY_ACT_TIMER_STOP,             // 离开计时页：上层停止计时
 } archery_act_t;
@@ -182,7 +183,9 @@ typedef struct {
     uint8_t rogue_filter_row;
     uint8_t rogue_filter_scroll;
     bool rogue_show_story;
+    bool rogue_hidden;
     bool reset_confirm_yes;
+    bool chapter_warn;
     uint8_t tools_row;
     uint8_t sight_row;
     uint8_t sight_editing;

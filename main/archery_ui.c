@@ -334,13 +334,15 @@ static void render_modes(lv_obj_t *scr, const archery_flow_t *flow) {
                                      selected ? C_GOLD : C_TEXT);
         lv_obj_center(label);
     }
-    add_hint(scr, "上/下 选择 · 确定 进入 · 长按 返回", 292);
+    add_hint(scr, "上/下 选择 · 确定 进入", 266);
+    add_hint(scr, "长按确定 返回", 290);
 }
 
 static void render_rogue_filter(lv_obj_t *scr, const archery_flow_t *flow) {
     add_title(scr, "定制肉鸽");
     const uint8_t switch_row = ARCHERY_ROGUE_MAIN_COUNT + ARCHERY_ROGUE_MOD_COUNT;
-    const uint8_t start_row = (uint8_t)(switch_row + 1u);
+    const uint8_t hidden_row = (uint8_t)(switch_row + 1u);
+    const uint8_t start_row = (uint8_t)(hidden_row + 1u);
     for (uint8_t visible = 0; visible < 4u; visible++) {
         const uint8_t row = (uint8_t)(flow->rogue_filter_scroll + visible);
         if (row > start_row) break;
@@ -353,6 +355,8 @@ static void render_rogue_filter(lv_obj_t *scr, const archery_flow_t *flow) {
             text = "开始肉鸽";
         } else if (row == switch_row) {
             text = flow->rogue_show_story ? "显示剧情：开" : "显示剧情：关";
+        } else if (row == hidden_row) {
+            text = flow->rogue_hidden ? "隐藏挑战：开" : "隐藏挑战：关";
         } else if (row < ARCHERY_ROGUE_MAIN_COUNT) {
             blocked = (flow->rogue_block_main & (uint32_t)(1u << row)) != 0u;
             text = archery_challenge_main_text(archery_rogue_main_id(row));
@@ -365,7 +369,7 @@ static void render_rogue_filter(lv_obj_t *scr, const archery_flow_t *flow) {
         if (row == start_row) snprintf(line, sizeof(line), "%s", text);
         else snprintf(line, sizeof(line), "%s%s", blocked ? "× " : "· ", text);
         lv_obj_t *label = make_label(card, line, ARCHERY_FONT_BODY,
-                                     row == start_row || row == switch_row ? C_GOLD
+                                     row == start_row || row == switch_row || row == hidden_row ? C_GOLD
                                      : (blocked ? C_MUTED : (selected ? C_GOLD : C_TEXT)));
         lv_obj_set_width(label, 204);
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
@@ -411,8 +415,12 @@ static void render_chapters(lv_obj_t *scr, const archery_flow_t *flow) {
     for (uint8_t row = 0; row < 6u; row++) {
         const bool available = chapter_row_available(flow, row);
         const bool selected = row == flow->chapter_select;
-        const archery_rect_t rect = {12, (int16_t)(48 + row * 38), 216, 32};
+        const archery_rect_t rect = {12, (int16_t)(48 + row * 36), 216, 30};
         lv_obj_t *card = make_card(scr, rect, selected, false);
+        if (selected && flow->chapter_warn && !available) {
+            lv_obj_set_style_border_color(card, lv_color_hex(C_RED), 0);
+            lv_obj_set_style_border_width(card, 2, 0);
+        }
         const char *text;
         if (row < 5u) text = archery_story_set_name(row);
         else text = available ? "问道" : "？";
@@ -420,7 +428,8 @@ static void render_chapters(lv_obj_t *scr, const archery_flow_t *flow) {
                                      available ? (selected ? C_GOLD : C_TEXT) : C_MUTED);
         lv_obj_center(label);
     }
-    add_hint(scr, "上/下 选择 · 确定 进入 · 长按 返回", 292);
+    add_hint(scr, "上/下 选择 · 确定 进入", 272);
+    add_hint(scr, "长按确定 返回", 294);
 }
 
 static void render_ending(lv_obj_t *scr, const archery_flow_t *flow) {

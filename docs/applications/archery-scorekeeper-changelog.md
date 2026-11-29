@@ -8,6 +8,18 @@ Release history for the archery scorekeeper application. The repository-wide
 [changelog](../CHANGELOG.md) tracks the AI Passport project itself; this file
 follows the application's firmware versions.
 
+## 1.7.6 — 2026-11-30
+
+### Added
+
+- Custom Roguelike now has a Hidden Challenges switch, on by default. Turning it off prevents hidden challenges and hidden-chance buildup in Roguelike only; Story is unaffected.
+
+### Changed
+
+- Mode and chapter page hints are split into two lines so they no longer overflow the screen.
+- The chapter cursor can now move across locked chapters. Confirming a locked chapter flashes a red border instead of entering it.
+- Roguelike now draws only from unlocked stories; completing a story makes its 12 chapters available to Roguelike.
+
 ## 1.7.5 — 2026-11-28
 
 ### Added

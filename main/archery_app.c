@@ -67,6 +67,7 @@ typedef enum {
     APP_MSG_VOICE_FAIL,
     APP_MSG_AUTO_CHECK_RESULT,
     APP_MSG_METRONOME_TICK,
+    APP_MSG_CHAPTER_WARN_END,
 } app_msg_type_t;
 
 typedef struct {
@@ -107,6 +108,7 @@ static uint8_t s_wifi_retry_step;
 static bool s_wifi_prev_connected;
 static bool s_wifi_need_all;
 static esp_timer_handle_t s_diag_timer;
+static esp_timer_handle_t s_chapter_warn_timer;
 static esp_timer_handle_t s_timer_tick;
 static bool s_timer_running;
 static bool s_timer_warned;
@@ -653,7 +655,18 @@ static void challenge_play_voice(void) {
 }
 
 static uint8_t rogue_story_index(void) {
-    return (uint8_t)(esp_random() % 60u);
+    // 只从已解锁的故事套中抽章；山野始终解锁。
+    uint8_t unlocked[5];
+    uint8_t count = 0;
+    for (uint8_t set = 0; set < 5u; set++) {
+        const bool open = set == 0u ||
+            (s_flow.chapter_mask & (uint8_t)(1u << (set - 1u))) != 0u;
+        if (open) unlocked[count++] = set;
+    }
+    if (count == 0u) return (uint8_t)(esp_random() % 12u);
+    const uint8_t set = unlocked[esp_random() % count];
+    return (uint8_t)(set * ARCHERY_STORY_LEVEL_COUNT +
+                     (esp_random() % ARCHERY_STORY_LEVEL_COUNT));
 }
 
 static void challenge_generate(bool judged_success);
@@ -695,13 +708,16 @@ static bool rogue_challenge_allowed(void) {
 static void challenge_generate(bool judged_success) {
     const bool old_hidden = s_flow.challenge.generated &&
                             archery_challenge_main_is_hidden(s_flow.challenge.main_id);
-    if (judged_success && !old_hidden && s_hidden_hundredths < 10000u) {
+    if (judged_success && !old_hidden &&
+        !(s_flow.rogue_active && !s_flow.rogue_hidden) &&
+        s_hidden_hundredths < 10000u) {
         // 每项 +难度 × 0.01%，六项共 +难度 × 0.06%。
         const uint32_t add = 6u * (uint32_t)s_flow.challenge.difficulty;
         const uint32_t next = (uint32_t)s_hidden_hundredths + add;
         s_hidden_hundredths = next >= 10000u ? 10000u : (uint16_t)next;
     }
-    const bool force_normal = s_hidden_cooldown > 0u || s_chapter_first_challenge;
+    const bool force_normal = s_hidden_cooldown > 0u || s_chapter_first_challenge ||
+                             (s_flow.rogue_active && !s_flow.rogue_hidden);
     uint8_t min_difficulty = 1u;
     uint8_t max_difficulty = 15u;
     chapter_difficulty_bounds(&min_difficulty, &max_difficulty);
@@ -888,6 +904,12 @@ static void handle_key(archery_key_t key) {
     case ARCHERY_ACT_POWER_CYCLE:
         archery_power_cycle_deep();
         break;
+    case ARCHERY_ACT_CHAPTER_LOCKED:
+        if (s_chapter_warn_timer) {
+            (void)esp_timer_stop(s_chapter_warn_timer);
+            (void)esp_timer_start_once(s_chapter_warn_timer, 500000);
+        }
+        break;
     case ARCHERY_ACT_CHALLENGE_GENERATE:
         challenge_generate(false);
         if (s_flow.challenge.generated &&
@@ -996,7 +1018,7 @@ static void handle_key(archery_key_t key) {
         break;
     case ARCHERY_ACT_ROGUE_FILTER_CHANGED:
         archery_rogue_save(s_flow.rogue_block_main, s_flow.rogue_block_mod,
-                           s_flow.rogue_show_story);
+                           s_flow.rogue_show_story, s_flow.rogue_hidden);
         break;
     case ARCHERY_ACT_STORY_RESET:
         archery_chapters_reset();
@@ -1097,6 +1119,13 @@ static void repeat_timer_cb(void *arg) {
     // 第一次触发时从 400 ms 延时切到 60 ms 周期。
     (void)esp_timer_stop(s_repeat_timer);
     (void)esp_timer_start_periodic(s_repeat_timer, s_repeat_period_us);
+}
+
+static void chapter_warn_timer_cb(void *arg) {
+    (void)arg;
+    if (!s_queue) return;
+    const app_message_t message = {.type = APP_MSG_CHAPTER_WARN_END};
+    (void)xQueueSend(s_queue, &message, 0);
 }
 
 static void timer_tick_cb(void *arg) {
@@ -1761,7 +1790,10 @@ static void worker_task(void *argument) {
                 }
             } else if (message.type == APP_MSG_METRONOME_TICK) {
                 metro_tick();
-            } else if (message.type == APP_MSG_TIMER_TICK) {
+            } else if (message.type == APP_MSG_CHAPTER_WARN_END) {
+            s_flow.chapter_warn = false;
+            redraw();
+        } else if (message.type == APP_MSG_TIMER_TICK) {
                 handle_timer_tick();
             } else {
                 handle_wifi_event();
@@ -1865,6 +1897,7 @@ void archery_app_start(void) {
     s_flow.rogue_block_main = archery_rogue_block_main();
     s_flow.rogue_block_mod = archery_rogue_block_mod();
     s_flow.rogue_show_story = archery_rogue_show_story();
+    s_flow.rogue_hidden = archery_rogue_hidden_enabled();
     (void)archery_sight_load(&s_flow.sight);
     archery_metro_config_t metro_cfg;
     if (archery_metro_load(&metro_cfg)) {
@@ -1944,6 +1977,11 @@ void archery_app_start(void) {
     if (esp_timer_create(&diag_args, &s_diag_timer) != ESP_OK) {
         ESP_LOGW(TAG, "诊断入口定时器创建失败");
         s_diag_timer = NULL;
+    }
+    const esp_timer_create_args_t chapter_warn_args = {
+        .callback = chapter_warn_timer_cb, .name = "chapter_warn"};
+    if (esp_timer_create(&chapter_warn_args, &s_chapter_warn_timer) != ESP_OK) {
+        s_chapter_warn_timer = NULL;
     }
     const esp_timer_create_args_t timer_args = {.callback = timer_tick_cb, .name = "match"};
     if (esp_timer_create(&timer_args, &s_timer_tick) != ESP_OK) {
